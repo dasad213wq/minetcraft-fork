@@ -8,6 +8,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
+      # Три JDK: у Floodgate Gradle старый (17), у cloud - 21, у Geyser/MCProtocolLib - 25.
+      # Последним ставится 25, он и будет JDK по умолчанию.
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - uses: actions/setup-java@v4
@@ -37,12 +39,14 @@ jobs:
           CLOUD_VER="$(grep '^version=' cloud-minecraft/gradle.properties | cut -d= -f2)"
 
           # 2) MCProtocolLib с поддержкой 26.4 -> в локальный maven
-          use_jdk 25
+          # У MCProtocolLib старый Gradle 8.5 (не работает на JDK 25) и целевая Java 21 -> собираем на JDK 21.
+          # JITPACK=true отключает подпись артефактов (ключей подписи на CI нет).
+          use_jdk 21
           git clone https://github.com/GeyserMC/MCProtocolLib.git
           (
             cd MCProtocolLib
             git fetch origin pull/944/head:pr944 && git checkout pr944
-            $GR publishToMavenLocal -x test
+            JITPACK=true $GR publishToMavenLocal -x test
           )
           MCPL_VER="$(grep -m1 '^version = ' MCProtocolLib/protocol/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')"
           echo "cloud=$CLOUD_VER mcpl=$MCPL_VER"
