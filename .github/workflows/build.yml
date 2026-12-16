@@ -71,7 +71,10 @@ jobs:
           (
             cd Geyser
             git fetch origin pull/6982/head:pr6982
-            git show HEAD:gradle/libs.versions.toml | grep -n 'mcprotocollib\|cloud-minecraft'
+            git show HEAD:gradle/libs.versions.toml | grep -nE 'mcprotocollib|cloud-minecraft' || true
+            git grep -n 'opencollab\|maven-snapshots\|mavenLocal' HEAD -- build-logic settings.gradle.kts || true
+            curl -fsSL https://repo.opencollab.dev/maven-snapshots/org/geysermc/mcprotocollib/protocol/maven-metadata.xml \
+            | grep -E '<(version|latest|lastUpdated)>' || true
             BASE="$(git merge-base HEAD pr6982 || true)"
             echo "base=$BASE"
             test -n "$BASE" && git log --oneline "$BASE"..pr6982 || true
@@ -97,6 +100,10 @@ jobs:
           (
             cd Floodgate
             git fetch origin pull/694/head:pr694 && git checkout pr694
+            git fetch -q origin '+refs/pull/*/head:refs/remotes/pr/*' '+refs/heads/*:refs/remotes/origin/*'
+            for r in $(git for-each-ref --format='%(refname)' refs/remotes); do
+            git grep -q 'KeyHolder' "$r" -- protocol/src 2>/dev/null && echo "KeyHolder: $r"
+            done || true
             git submodule update --init --recursive || true
             $GR build -x test
             cp spigot/build/libs/floodgate-spigot.jar "$OUT/"
