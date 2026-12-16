@@ -48,18 +48,28 @@ jobs:
           test -n "$CLOUD_VER"
           echo "cloud=$CLOUD_VER"
 
+           # 1b) MCProtocolLib из feature/26.4 (там есть KeyHolder) -> mavenLocal
+          use_jdk 21
+          git clone --branch feature/26.4 https://github.com/GeyserMC/MCProtocolLib.git
+          (
+            cd MCProtocolLib
+            JITPACK=true $GR publishToMavenLocal -x test
+          )
+          MCPL_VER="$(grep -m1 '^version = ' MCProtocolLib/protocol/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')"
+          test -n "$MCPL_VER"
+          echo "mcpl=$MCPL_VER"
+
           # 2) Geyser: feature/26.4, MCPL и маппинги берутся из самой ветки
           use_jdk 25
           git clone --branch feature/26.4 https://github.com/GeyserMC/Geyser.git
           (
             cd Geyser
             git submodule update --init --recursive
-            sed -i "s/^cloud-minecraft = \".*/cloud-minecraft = \"$CLOUD_VER\"/" gradle/libs.versions.toml
+            sed -i "s/^cloud-minecraft = \".*/cloud-minecraft = \"$CLOUD_VER\"/; s/^mcprotocollib = \".*/mcprotocollib = \"$MCPL_VER\"/" gradle/libs.versions.toml
+            sed -i 's|^\(\s*\)// mavenLocal()|\1mavenLocal()|' build-logic/src/main/kotlin/geyser.base-conventions.gradle.kts
             git diff --stat
             $GR :spigot:build -x test
-            JAR="$(find bootstrap/spigot/build/libs -maxdepth 1 -name '*.jar' ! -name '*-sources*' ! -name '*-javadoc*' | head -n1)"
-            test -n "$JAR"
-            cp "$JAR" "$OUT/Geyser-Spigot.jar"
+            ...
           )
 
           # 3) Floodgate PR #694
