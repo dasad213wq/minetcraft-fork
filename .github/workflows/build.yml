@@ -8,8 +8,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      # Три JDK: у Floodgate Gradle старый (17), у cloud - 21, у Geyser - 25.
-      # Последним ставится 25, он и будет JDK по умолчанию.
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - uses: actions/setup-java@v4
@@ -27,7 +25,6 @@ jobs:
           W="$RUNNER_TEMP/work"; OUT="$GITHUB_WORKSPACE/out"
           mkdir -p "$W" "$OUT"; cd "$W"
 
-          # Отключаем javadoc во всех сборках (внешний сервер документации падает с 503/404)
           cat > "$W/nojavadoc.init.gradle" <<'EOF'
           allprojects {
             tasks.configureEach { t ->
@@ -39,7 +36,7 @@ jobs:
           EOF
           GR="./gradlew --no-daemon --stacktrace -I $W/nojavadoc.init.gradle -Dorg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64,JAVA_HOME_25_X64"
 
-          # 1) cloud-minecraft с исправлением для 26.4 (PR #175) -> в локальный maven
+          # 1) cloud-minecraft (PR #175) -> mavenLocal
           use_jdk 21
           git clone https://github.com/Incendo/cloud-minecraft.git
           (
@@ -51,25 +48,21 @@ jobs:
           test -n "$CLOUD_VER"
           echo "cloud=$CLOUD_VER"
 
-          # 2) Geyser: ветка feature/26.4 как есть.
-          # MCProtocolLib и маппинги берутся из самой ветки (закреплённый снапшот с repo.opencollab.dev).
-          # Подменяем только cloud-minecraft на нашу локальную сборку.
-          use_jdk 25
-          git clone --branch feature/26.4 https://github.com/GeyserMC/Geyser.git
+          # 2) Geyser: feature/26.4, MCPL и маппинги берутся из самой ветки
           use_jdk 25
           git clone --branch feature/26.4 https://github.com/GeyserMC/Geyser.git
           (
-          cd Geyser
-          git submodule update --init --recursive
-          sed -i "s/^cloud-minecraft = \".*/cloud-minecraft = \"$CLOUD_VER\"/" gradle/libs.versions.toml
-          git diff --stat
-          $GR :spigot:build -x test
-          JAR="$(find bootstrap/spigot/build/libs -maxdepth 1 -name '*.jar' ! -name '*-sources*' ! -name '*-javadoc*' | head -n1)"
-          test -n "$JAR"
-          cp "$JAR" "$OUT/Geyser-Spigot.jar"
+            cd Geyser
+            git submodule update --init --recursive
+            sed -i "s/^cloud-minecraft = \".*/cloud-minecraft = \"$CLOUD_VER\"/" gradle/libs.versions.toml
+            git diff --stat
+            $GR :spigot:build -x test
+            JAR="$(find bootstrap/spigot/build/libs -maxdepth 1 -name '*.jar' ! -name '*-sources*' ! -name '*-javadoc*' | head -n1)"
+            test -n "$JAR"
+            cp "$JAR" "$OUT/Geyser-Spigot.jar"
           )
 
-          # 3) Floodgate PR #694 (Update to 26.4)
+          # 3) Floodgate PR #694
           use_jdk 17
           git clone https://github.com/GeyserMC/Floodgate.git
           (
