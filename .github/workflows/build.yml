@@ -67,11 +67,16 @@ jobs:
           (
             cd Geyser
             git fetch origin pull/6982/head:pr6982
-            git cherry-pick pr6982
-            git submodule update --init --recursive
-            git -C core/src/main/resources/mappings fetch origin pull/133/head
-            git -C core/src/main/resources/mappings checkout FETCH_HEAD
-
+            BASE="$(git merge-base HEAD pr6982 || true)"
+            echo "base=$BASE"
+            test -n "$BASE" && git log --oneline "$BASE"..pr6982 || true
+            git log --oneline -5 HEAD
+            git log --oneline "$(git merge-base HEAD pr6982)"..pr6982 || true
+            if git merge-base --is-ancestor pr6982 HEAD; then
+            echo "PR уже в ветке"
+            else
+           echo "PR не в ветке (нужен merge или cherry-pick)"
+           fi
             sed -i "s/^mcprotocollib = \".*/mcprotocollib = \"$MCPL_VER\"/; s/^cloud-minecraft = \".*/cloud-minecraft = \"$CLOUD_VER\"/" gradle/libs.versions.toml
             sed -i 's|^\(\s*\)// mavenLocal()|\1mavenLocal()|' build-logic/src/main/kotlin/geyser.base-conventions.gradle.kts
             sed -i 's/catch (BukkitCommandManager.BrigadierInitializationException e)/catch (Throwable e)/' bootstrap/spigot/src/main/java/org/geysermc/geyser/platform/spigot/GeyserSpigotPlugin.java
