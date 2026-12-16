@@ -56,6 +56,10 @@ jobs:
           (
             cd MCProtocolLib
             git fetch origin pull/944/head:pr944 && git checkout pr944
+            grep -rln 'class KeyHolder\|record KeyHolder' protocol/src || echo "KeyHolder в PR 944 нет"
+            git fetch origin '+refs/heads/*:refs/remotes/origin/*'
+            git log --oneline -3 origin/master
+            git grep -l 'KeyHolder' origin/master -- protocol/src | head -3
             JITPACK=true $GR publishToMavenLocal -x test
           )
           MCPL_VER="$(grep -m1 '^version = ' MCProtocolLib/protocol/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')"
@@ -67,6 +71,7 @@ jobs:
           (
             cd Geyser
             git fetch origin pull/6982/head:pr6982
+            git show HEAD:gradle/libs.versions.toml | grep -n 'mcprotocollib\|cloud-minecraft'
             BASE="$(git merge-base HEAD pr6982 || true)"
             echo "base=$BASE"
             test -n "$BASE" && git log --oneline "$BASE"..pr6982 || true
