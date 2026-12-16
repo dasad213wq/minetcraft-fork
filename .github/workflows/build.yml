@@ -9,21 +9,35 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '17' }
+        with:
+          distribution: temurin
+          java-version: '17'
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '21' }
+        with:
+          distribution: temurin
+          java-version: '21'
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '25' }
+        with:
+          distribution: temurin
+          java-version: '25'
 
       - name: Build everything
         shell: bash
         run: |
           set -euxo pipefail
-          use_jdk() { export JAVA_HOME="$(printenv "JAVA_HOME_${1}_X64")"; export PATH="$JAVA_HOME/bin:$PATH"; java -version; }
-          git config --global user.name  "ci"
+          use_jdk() {
+            export JAVA_HOME="$(printenv "JAVA_HOME_${1}_X64")"
+            export PATH="$JAVA_HOME/bin:$PATH"
+            java -version
+          }
+
+          git config --global user.name "ci"
           git config --global user.email "ci@example.invalid"
-          W="$RUNNER_TEMP/work"; OUT="$GITHUB_WORKSPACE/out"
-          mkdir -p "$W" "$OUT"; cd "$W"
+
+          W="$RUNNER_TEMP/work"
+          OUT="$GITHUB_WORKSPACE/out"
+          mkdir -p "$W" "$OUT"
+          cd "$W"
 
           cat > "$W/nojavadoc.init.gradle" <<'EOF'
           allprojects {
@@ -34,6 +48,7 @@ jobs:
             }
           }
           EOF
+
           GR="./gradlew --no-daemon --stacktrace -I $W/nojavadoc.init.gradle -Dorg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64,JAVA_HOME_25_X64"
 
           # 1) cloud-minecraft (PR #175) -> mavenLocal
@@ -48,7 +63,7 @@ jobs:
           test -n "$CLOUD_VER"
           echo "cloud=$CLOUD_VER"
 
-           # 1b) MCProtocolLib из feature/26.4 (там есть KeyHolder) -> mavenLocal
+          # 1b) MCProtocolLib из feature/26.4 -> mavenLocal
           use_jdk 21
           git clone --branch feature/26.4 https://github.com/GeyserMC/MCProtocolLib.git
           (
@@ -59,7 +74,7 @@ jobs:
           test -n "$MCPL_VER"
           echo "mcpl=$MCPL_VER"
 
-          # 2) Geyser: feature/26.4, MCPL и маппинги берутся из самой ветки
+          # 2) Geyser (feature/26.4) -> Geyser-Spigot.jar
           use_jdk 25
           git clone --branch feature/26.4 https://github.com/GeyserMC/Geyser.git
           (
@@ -69,10 +84,15 @@ jobs:
             sed -i 's|^\(\s*\)// mavenLocal()|\1mavenLocal()|' build-logic/src/main/kotlin/geyser.base-conventions.gradle.kts
             git diff --stat
             $GR :spigot:build -x test
-            ...
+            GEYSER_JAR="$(find bootstrap/spigot/build/libs -maxdepth 1 -name '*.jar' ! -name '*-sources*' ! -name '*-javadoc*' ! -name '*-plain*' | head -n1)"
+            if [ -z "$GEYSER_JAR" ]; then
+              GEYSER_JAR="$(find bootstrap/spigot/build/libs -maxdepth 1 -name '*.jar' ! -name '*-sources*' ! -name '*-javadoc*' | head -n1)"
+            fi
+            test -n "$GEYSER_JAR"
+            cp "$GEYSER_JAR" "$OUT/Geyser-Spigot.jar"
           )
 
-          # 3) Floodgate PR #694
+          # 3) Floodgate PR #694 -> floodgate-spigot.jar
           use_jdk 17
           git clone https://github.com/GeyserMC/Floodgate.git
           (
@@ -80,11 +100,15 @@ jobs:
             git fetch origin pull/694/head:pr694 && git checkout pr694
             git submodule update --init --recursive || true
             $GR build -x test
-            JAR="$(find spigot/build/libs -maxdepth 1 -name '*.jar' ! -name '*-sources*' ! -name '*-javadoc*' | head -n1)"
-            test -n "$JAR"
-            cp "$JAR" "$OUT/floodgate-spigot.jar"
+            FLOODGATE_JAR="$(find spigot/build/libs -maxdepth 1 -name '*.jar' ! -name '*-sources*' ! -name '*-javadoc*' ! -name '*-plain*' | head -n1)"
+            if [ -z "$FLOODGATE_JAR" ]; then
+              FLOODGATE_JAR="$(find spigot/build/libs -maxdepth 1 -name '*.jar' ! -name '*-sources*' ! -name '*-javadoc*' | head -n1)"
+            fi
+            test -n "$FLOODGATE_JAR"
+            cp "$FLOODGATE_JAR" "$OUT/floodgate-spigot.jar"
           )
-          ls -la "$OUT"
+
+          ls -lh "$OUT"
 
       - uses: actions/upload-artifact@v4
         with:
