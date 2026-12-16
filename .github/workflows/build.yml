@@ -1,117 +1,32 @@
-name: Build Geyser + Floodgate for Paper 26.4
-
-on:
-  workflow_dispatch:
-
+name: Diagnose MCPL
+on: workflow_dispatch
 jobs:
-  build:
+  diag:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
     steps:
-      # Три JDK: у Floodgate Gradle старый (17), у cloud - 21, у Geyser/MCProtocolLib - 25.
-      # Последним ставится 25, он и будет JDK по умолчанию.
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '17' }
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '21' }
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '25' }
-
-      - name: Build everything
+      - name: Geyser, что прописано в ветке
         shell: bash
         run: |
-          set -euxo pipefail
-          use_jdk() { export JAVA_HOME="$(printenv "JAVA_HOME_${1}_X64")"; export PATH="$JAVA_HOME/bin:$PATH"; java -version; }
-          git config --global user.name  "ci"
-          git config --global user.email "ci@example.invalid"
-
-          W="$RUNNER_TEMP/work"; OUT="$GITHUB_WORKSPACE/out"
-          mkdir -p "$W" "$OUT"; cd "$W"
-          cat > "$W/nojavadoc.init.gradle" <<'EOF'
-          allprojects {
-            tasks.configureEach { t ->
-              if (t.name in ['prepareJavadocLinks', 'generateOfflineLinks', 'javadoc']) {
-                t.enabled = false
-              }
-            }
-          }
-          EOF
-          GR="./gradlew --no-daemon --stacktrace -I $W/nojavadoc.init.gradle -Dorg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64,JAVA_HOME_25_X64"
-
-          # ----------------------------------------------------
-
-          # 1) cloud-minecraft с исправлением для 26.4 -> в локальный maven
-          use_jdk 21
-          git clone https://github.com/Incendo/cloud-minecraft.git
-          (
-            cd cloud-minecraft
-            git fetch origin pull/175/head:pr175 && git checkout pr175
-            $GR publishToMavenLocal -x test
-          )
-          CLOUD_VER="$(grep '^version=' cloud-minecraft/gradle.properties | cut -d= -f2)"
-
-          # 2) MCProtocolLib с поддержкой 26.4 -> в локальный maven
-          use_jdk 21
-          git clone https://github.com/GeyserMC/MCProtocolLib.git
-          (
-            cd MCProtocolLib
-            git fetch origin pull/944/head:pr944 && git checkout pr944
-            grep -rln 'class KeyHolder\|record KeyHolder' protocol/src || echo "KeyHolder в PR 944 нет"
-            git fetch origin '+refs/heads/*:refs/remotes/origin/*'
-            git log --oneline -3 origin/master
-            git grep -l 'KeyHolder' origin/master -- protocol/src | head -3
-            JITPACK=true $GR publishToMavenLocal -x test
-          )
-          MCPL_VER="$(grep -m1 '^version = ' MCProtocolLib/protocol/build.gradle.kts | sed 's/.*"\(.*\)".*/\1/')"
-          echo "cloud=$CLOUD_VER mcpl=$MCPL_VER"
-
-          # 3) Geyser: feature/26.4 + PR #6982 + маппинги PR #133 + наши версии зависимостей
-          use_jdk 25
           git clone --branch feature/26.4 https://github.com/GeyserMC/Geyser.git
-          (
-            cd Geyser
-            git fetch origin pull/6982/head:pr6982
-            git show HEAD:gradle/libs.versions.toml | grep -nE 'mcprotocollib|cloud-minecraft' || true
-            git grep -n 'opencollab\|maven-snapshots\|mavenLocal' HEAD -- build-logic settings.gradle.kts || true
-            curl -fsSL https://repo.opencollab.dev/maven-snapshots/org/geysermc/mcprotocollib/protocol/maven-metadata.xml \
-            | grep -E '<(version|latest|lastUpdated)>' || true
-            BASE="$(git merge-base HEAD pr6982 || true)"
-            echo "base=$BASE"
-            test -n "$BASE" && git log --oneline "$BASE"..pr6982 || true
-            git log --oneline -5 HEAD
-            git log --oneline "$(git merge-base HEAD pr6982)"..pr6982 || true
-            if git merge-base --is-ancestor pr6982 HEAD; then
-            echo "PR уже в ветке"
-            else
-           echo "PR не в ветке (нужен merge или cherry-pick)"
-           fi
-            sed -i "s/^mcprotocollib = \".*/mcprotocollib = \"$MCPL_VER\"/; s/^cloud-minecraft = \".*/cloud-minecraft = \"$CLOUD_VER\"/" gradle/libs.versions.toml
-            sed -i 's|^\(\s*\)// mavenLocal()|\1mavenLocal()|' build-logic/src/main/kotlin/geyser.base-conventions.gradle.kts
-            sed -i 's/catch (BukkitCommandManager.BrigadierInitializationException e)/catch (Throwable e)/' bootstrap/spigot/src/main/java/org/geysermc/geyser/platform/spigot/GeyserSpigotPlugin.java
-            git diff --stat
+          cd Geyser
+          grep -nE 'mcprotocollib|cloud-minecraft' gradle/libs.versions.toml || true
+          grep -rnE 'opencollab|maven-snapshots|mavenLocal|geysermc' build-logic settings.gradle.kts || true
+          git log --oneline -8 -- gradle/libs.versions.toml
+          git log --oneline -S'KeyHolder' -- core/src/main/java/org/geysermc/geyser/item/hashing/RegistryHasher.java || true
 
-            $GR :spigot:build -x test
-            cp bootstrap/spigot/build/libs/Geyser-Spigot.jar "$OUT/"
-          )
+      - name: Какие MCPL-снапшоты опубликованы
+        shell: bash
+        run: |
+          curl -fsSL https://repo.opencollab.dev/maven-snapshots/org/geysermc/mcprotocollib/protocol/maven-metadata.xml \
+            | grep -E '<(version|latest|lastUpdated)>' || echo "metadata не получена"
 
-          # 4) Floodgate PR #694 (Update to 26.4)
-          use_jdk 17
-          git clone https://github.com/GeyserMC/Floodgate.git
-          (
-            cd Floodgate
-            git fetch origin pull/694/head:pr694 && git checkout pr694
-            git fetch -q origin '+refs/pull/*/head:refs/remotes/pr/*' '+refs/heads/*:refs/remotes/origin/*'
-            for r in $(git for-each-ref --format='%(refname)' refs/remotes); do
+      - name: Где в MCProtocolLib есть KeyHolder
+        shell: bash
+        run: |
+          git clone -q https://github.com/GeyserMC/MCProtocolLib.git
+          cd MCProtocolLib
+          git fetch -q origin '+refs/pull/*/head:refs/remotes/pr/*'
+          for r in $(git for-each-ref --format='%(refname)' refs/remotes); do
             git grep -q 'KeyHolder' "$r" -- protocol/src 2>/dev/null && echo "KeyHolder: $r"
-            done || true
-            git submodule update --init --recursive || true
-            $GR build -x test
-            cp spigot/build/libs/floodgate-spigot.jar "$OUT/"
-          )
-          ls -la "$OUT"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: geyser-floodgate-26.4
-          path: out/*.jar
-          if-no-files-found: error
+          done
+          echo "done"
