@@ -22,11 +22,23 @@ jobs:
         run: |
           set -euxo pipefail
           use_jdk() { export JAVA_HOME="$(printenv "JAVA_HOME_${1}_X64")"; export PATH="$JAVA_HOME/bin:$PATH"; java -version; }
-          GR="./gradlew --no-daemon --stacktrace -Dorg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64,JAVA_HOME_25_X64"
           git config --global user.name  "ci"
           git config --global user.email "ci@example.invalid"
+
           W="$RUNNER_TEMP/work"; OUT="$GITHUB_WORKSPACE/out"
           mkdir -p "$W" "$OUT"; cd "$W"
+          cat > "$W/nojavadoc.init.gradle" <<'EOF'
+          allprojects {
+            tasks.configureEach { t ->
+              if (t.name in ['prepareJavadocLinks', 'generateOfflineLinks', 'javadoc']) {
+                t.enabled = false
+              }
+            }
+          }
+          EOF
+          GR="./gradlew --no-daemon --stacktrace -I $W/nojavadoc.init.gradle -Dorg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64,JAVA_HOME_25_X64"
+
+          # ----------------------------------------------------
 
           # 1) cloud-minecraft с исправлением для 26.4 -> в локальный maven
           use_jdk 21
@@ -39,8 +51,6 @@ jobs:
           CLOUD_VER="$(grep '^version=' cloud-minecraft/gradle.properties | cut -d= -f2)"
 
           # 2) MCProtocolLib с поддержкой 26.4 -> в локальный maven
-          # У MCProtocolLib старый Gradle 8.5 (не работает на JDK 25) и целевая Java 21 -> собираем на JDK 21.
-          # JITPACK=true отключает подпись артефактов (ключей подписи на CI нет).
           use_jdk 21
           git clone https://github.com/GeyserMC/MCProtocolLib.git
           (
@@ -64,7 +74,6 @@ jobs:
 
             sed -i "s/^mcprotocollib = \".*/mcprotocollib = \"$MCPL_VER\"/; s/^cloud-minecraft = \".*/cloud-minecraft = \"$CLOUD_VER\"/" gradle/libs.versions.toml
             sed -i 's|^\(\s*\)// mavenLocal()|\1mavenLocal()|' build-logic/src/main/kotlin/geyser.base-conventions.gradle.kts
-            # страховка: если Brigadier всё равно не поднимется - плагин не должен падать целиком
             sed -i 's/catch (BukkitCommandManager.BrigadierInitializationException e)/catch (Throwable e)/' bootstrap/spigot/src/main/java/org/geysermc/geyser/platform/spigot/GeyserSpigotPlugin.java
             git diff --stat
 
