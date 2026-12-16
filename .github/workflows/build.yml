@@ -56,18 +56,17 @@ jobs:
           # Подменяем только cloud-minecraft на нашу локальную сборку.
           use_jdk 25
           git clone --branch feature/26.4 https://github.com/GeyserMC/Geyser.git
+          use_jdk 25
+          git clone --branch feature/26.4 https://github.com/GeyserMC/Geyser.git
           (
-            cd Geyser
-            git submodule update --init --recursive
-            sed -i "s/^cloud-minecraft = \".*/cloud-minecraft = \"$CLOUD_VER\"/" gradle/libs.versions.toml
-            # страховка: если Brigadier не поднимется, плагин не должен падать целиком
-            sed -i 's/catch (BukkitCommandManager.BrigadierInitializationException e)/catch (Throwable e)/' \
-              bootstrap/spigot/src/main/java/org/geysermc/geyser/platform/spigot/GeyserSpigotPlugin.java
-            git diff --stat
-            $GR :spigot:build -x test
-            JAR="$(find bootstrap/spigot/build/libs -maxdepth 1 -name '*.jar' ! -name '*-sources*' ! -name '*-javadoc*' | head -n1)"
-            test -n "$JAR"
-            cp "$JAR" "$OUT/Geyser-Spigot.jar"
+          cd Geyser
+          git submodule update --init --recursive
+          sed -i "s/^cloud-minecraft = \".*/cloud-minecraft = \"$CLOUD_VER\"/" gradle/libs.versions.toml
+          git diff --stat
+          $GR :spigot:build -x test
+          JAR="$(find bootstrap/spigot/build/libs -maxdepth 1 -name '*.jar' ! -name '*-sources*' ! -name '*-javadoc*' | head -n1)"
+          test -n "$JAR"
+          cp "$JAR" "$OUT/Geyser-Spigot.jar"
           )
 
           # 3) Floodgate PR #694 (Update to 26.4)
